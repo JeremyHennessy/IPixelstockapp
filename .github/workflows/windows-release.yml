@@ -1,0 +1,81 @@
+name: Windows installer
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows-release.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Assemble isolated Windows runtime
+        shell: pwsh
+        run: |
+          Invoke-WebRequest 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' -OutFile py.zip
+          if ((Get-FileHash py.zip).Hash -ne '4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3') { throw 'Unexpected Python archive' }
+          Expand-Archive py.zip runtime
+          @('python312.zip','.','packages','..') | Set-Content runtime/python312._pth -Encoding ascii
+          python -m pip install --only-binary=:all: --no-compile -r requirements.txt -t runtime/packages
+          if ($LASTEXITCODE) { throw 'Dependency failure' }
+          ./runtime/python.exe installer/icon.py
+          if ($LASTEXITCODE) { throw 'Icon failure' }
+          ./runtime/python.exe -m unittest -v test_ticker
+      - name: Compile and test install, launch, reopen and removal
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $nsis)) { choco install nsis --yes --no-progress }
+          & $nsis /V3 MarketTape.nsi
+          if ($LASTEXITCODE) { throw 'NSIS failed' }
+          $dir = "$env:LOCALAPPDATA\Programs\MarketTape"
+          $setup = Start-Process ./MarketTape-Setup.exe -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw 'Setup failed' }
+          & "$dir\runtime\python.exe" "$dir\desktop.py" --smoke
+          if ($LASTEXITCODE) { throw 'Runtime failed' }
+          $tray = Start-Process "$dir\runtime\pythonw.exe" -ArgumentList @("`"$dir\desktop.py`"",'--background') -PassThru
+          Start-Sleep -Seconds 6
+          if ($tray.HasExited) { Get-Content "$env:LOCALAPPDATA\MarketTape\startup-error.txt"; throw 'Tray startup failed' }
+          $port = Get-Content "$env:LOCALAPPDATA\MarketTape\control.port"
+          $url = "http://127.0.0.1:$port"
+          $headers = @{'Origin'=$url; 'X-Ticker'='1'}
+          $state = Invoke-RestMethod "$url/api" -Method Post -Headers $headers -Body '{"action":"state"}' -ContentType application/json
+          if (!$state.installed -or $state.version -ne '1.0.0') { throw 'Installed state failed' }
+          $second = Start-Process "$dir\runtime\pythonw.exe" -ArgumentList @("`"$dir\desktop.py`"",'--background') -PassThru
+          if (!$second.WaitForExit(6000) -or $second.ExitCode -ne 0) { throw 'Single instance failed' }
+          Stop-Process -Id $tray.Id -Force
+          $tray.WaitForExit()
+          Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 3
+          if (Test-Path "$dir\desktop.py") { throw 'Uninstall failed' }
+          (Get-FileHash MarketTape-Setup.exe).Hash + '  MarketTape-Setup.exe' | Set-Content SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MarketTape-Windows
+          path: |
+            MarketTape-Setup.exe
+            SHA256SUMS.txt
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MarketTape-Windows
+      - name: Publish tested installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0.0 MarketTape-Setup.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Market Tape 1.0.0 for Windows" --notes "Download MarketTape-Setup.exe for Windows x64. Install, click Finish, then Find my panel. Close the phone app before connecting. The installer is unsigned. Physical Bluetooth compatibility requires a test with your panel."
