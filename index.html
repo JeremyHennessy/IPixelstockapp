@@ -3,9 +3,11 @@
 <title>Market Tape • iPixel</title>
 <style>
 *{box-sizing:border-box}body{background:#f1f4f6;color:#152738;margin:0;font:15px system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:28px 22px}header,.row,.bar,form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bar,header{justify-content:space-between}header{margin-bottom:24px}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:-1px}h2{font-size:18px;letter-spacing:-.4px;margin-bottom:14px}b.logo{display:inline-block;color:#0c3735;background:#50e7b4;padding:4px 10px;border-radius:10px;margin-right:10px}button,input,select{font:inherit;font-size:14px;font-weight:550;border:1px solid #d5dee4;border-radius:9px;padding:10px 12px;background:white;color:inherit;min-width:0}button{cursor:pointer}button:hover{border-color:#119578}button:disabled{opacity:.55;cursor:default}.primary{background:#104f45;color:white;border-color:transparent}button:focus-visible,input:focus,select:focus{outline:2px solid #20bb95}small,p,label{font-size:13px;line-height:1.6;color:#586b7b}#hero{background:linear-gradient(115deg,#132537,#0d1827);color:white;padding:22px 26px;border-radius:20px;box-shadow:0 12px 28px #18384d16}#hero small{color:#bfd0df}#hero button{background:#253749;border-color:#425463;font-size:13px;padding:7px 12px}#badge{color:#68eec2;font:600 12px monospace;letter-spacing:1.7px}canvas{display:block;width:100%;background:#060d16;border-radius:9px;margin:18px 0;padding:1.6%;box-shadow:0 0 0 1px #364656}section{background:white;padding:22px;border:1px solid #dee5ea;border-radius:16px}article{display:grid;grid-template-columns:1.65fr 1fr;gap:18px;margin:20px 0}input{flex:1;width:120px;text-transform:uppercase}input::placeholder{text-transform:none}.chips button{font:12px monospace;padding:5px 8px;background:#f5f8fa;border:0}.chips{gap:5px;margin:11px 0 16px}.stock{display:grid;grid-template-columns:1fr auto 85px 32px;align-items:center;gap:8px;padding:12px 5px;border-top:1px solid #edf0f3;font-variant-numeric:tabular-nums}.stock button{background:none;border:none;padding:3px;text-align:left;font-weight:700}.stock button:last-child{text-align:center;color:#758594;font-size:18px}.stock small{display:block;font-weight:400;font-size:11px}.stock span{text-align:right}.stock strong{text-align:center;font-size:13px;background:#edf1f4;padding:5px;border-radius:6px}.stock .up{color:#06704e;background:#dcf8ed}.stock .down{color:#b12642;background:#ffebeb}.chosen{color:#00785c}.chosen:before{content:'● ';font-size:10px}aside section+section{margin-top:16px}aside p{margin:10px 0}select{width:100%;margin:6px 0 12px}#status{overflow-wrap:anywhere;font-weight:600;color:#146252}#error{color:#b12642}#pair:empty,#error:empty{display:none}footer{text-align:center}hr{border:none;border-top:1px solid #edf0f3;margin:16px 0} @media(max-width:760px){article{grid-template-columns:1fr}main{padding:14px}section,#hero{padding:15px}.stock{grid-template-columns:1fr auto 65px 20px;font-size:13px;gap:4px}.stock strong{font-size:11px}h1{font-size:21px}}
+[hidden]{display:none!important}#steps{background:#e5f6ef;border:1px solid #bae2d1;border-radius:14px;padding:16px 20px;margin:0 0 18px}#steps p{color:#285247;margin:5px 0}#steps b{font-size:16px}#pair button{max-width:100%;overflow-wrap:anywhere;margin-top:8px}summary{cursor:pointer;font-size:14px;font-weight:600}aside summary+ol{padding-left:17px;color:#586b7b;font-size:13px;line-height:1.6}#checked{display:block;margin-top:8px}#updates{margin-top:10px}a{color:#076652}#tray{margin:10px 0}#autorun{width:auto;accent-color:#104f45}footer{padding-bottom:12px}#error{position:sticky;top:4px;background:#fff3eb;z-index:1;padding:8px}
 </style>
 <main>
 <header><h1><b class="logo"><svg width="20" height="17" viewBox="0 0 20 17"><path d="M1 15L7 8L11 11L19 2M12 2H19V9" fill="none" stroke="currentColor" stroke-width="2"/></svg></b>Market Tape</h1><small>iPixel Color &nbsp; / &nbsp; 96 × 16</small></header>
+<div id="steps"><b id="guide">Set up your sign</b><p id="hint">Plug in your panel, close iPixel Color on your phone and turn on Bluetooth in Windows.</p><button class="primary" id="begin">Find my panel</button><div id="pair" aria-live="polite"></div></div>
 <div id="hero"><div class="bar"><span id="badge">PANEL PREVIEW</span><button id="pause">Pause rotation</button></div>
 <canvas id="matrix" width="1152" height="192" aria-label="LED preview"></canvas>
 <div class="bar"><small id="caption"></small><small id="mode"></small></div></div>
@@ -14,16 +16,17 @@
 <form style="margin-top:12px"><input id="symbol" maxlength="10" aria-label="Stock symbol" placeholder="Enter a symbol, e.g. TD.TO" required><button class="primary">+ Add stock</button></form>
 <div class="chips row" id="chips"></div><div id="list"></div><hr>
 <p>Select a ticker to show it now. Use .TO for Toronto stocks. Prices use the listed currency. Times are local.</p></section>
-<aside><section><h2>Bluetooth panel</h2><p id="status">Preview only</p><p>Close other Bluetooth controllers before scanning. Once connected, you can close this tab and lock your phone. Keep the PC awake and the Start Ticker window running.</p>
-<div class="row"><button class="primary" id="scan">Find panel</button><button id="test">Test pattern</button></div><div id="pair"></div></section>
-<section><h2>Display</h2><label>Style<select id="style"><option value="cards">Colour cards</option><option value="scroll">Continuous right to left</option></select></label>
+<aside><section><h2>Bluetooth panel</h2><p id="status">Preview only</p><p>Disconnect to forget this panel. Close other Bluetooth apps before scanning.</p>
+<div class="row"><button class="primary" id="scan">Find panel</button><button id="test">Test pattern</button></div><p id="tray"></p><details><summary>Having trouble?</summary><ol><li>Turn on Bluetooth in Windows Settings. Move the panel next to the PC.</li><li>Close the phone app and any other ticker windows connected to the sign.</li><li>Unplug the sign for ten seconds, plug it back in and scan again.</li><li>Only the iPixel Color 96 × 16 panel is supported. If the display is blank, try Test pattern, then raise brightness.</li></ol></details></section>
+<section><h2>Display</h2><label>Brightness<select id="brightness"><option value="" disabled>Keep panel setting</option><option>10</option><option>25</option><option>50</option><option>75</option><option>100</option></select></label><label>Style<select id="style"><option value="cards">Colour cards</option><option value="scroll">Continuous right to left</option></select></label>
 <label>Time per stock<select id="seconds"><option value="6">6 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="25">25 seconds</option><option value="40">40 seconds</option></select></label>
-<p id="note">Green for gains, red for losses. Changes are relative to the previous close.</p></section></aside></article>
+<p id="note">Green for gains, red for losses. Changes are relative to the previous close.</p></section><section><h2>App settings</h2><label id="login" hidden><input type="checkbox" id="autorun"> Start with Windows</label><p id="version"></p><button id="updates">Check for updates</button><p id="release" role="status"></p><a id="download" href="https://github.com/JeremyHennessy/IPixelstockapp/releases/latest/download/MarketTape-Setup.exe" hidden>Download update</a><small id="checked"></small></section></aside></article>
 <footer><small>Yahoo Finance · Latest regular-session quotes · Checks every 2 minutes · Prices may be delayed</small></footer>
 </main>
 <script>
 const $=id=>document.getElementById(id), ctx=$('matrix').getContext('2d')
 let ribbon=[]
+let scanning=false, choosing=false, checking=false
 let state, lastList='', lastFrame='', bitmap, scrolling=false, start=0, locked=false
 async function api(action,params={}){
  const r=await fetch('/api',{method:'POST',headers:{'X-Ticker':'1','Content-Type':'application/json'},body:JSON.stringify({action,...params})})
@@ -37,6 +40,22 @@ function show(s){
  state=s
  let f=s.frame, cfg=s.settings
  $('status').textContent=s.status
+ const connected=s.status.startsWith('Connected')
+ $('login').hidden=!s.installed
+ $('autorun').checked=s.autorun
+ $('brightness').value=s.brightness||''
+ $('version').textContent='Market Tape '+s.version
+ $('release').textContent=checking?'Checking GitHub…':s.updateNote+(s.updateReady?' Quit Market Tape by the clock before running the new installer.':'')
+ $('download').hidden=!s.updateReady
+ $('checked').textContent=s.checked?'Quotes checked at '+new Date(1000*s.checked).toLocaleTimeString():'Waiting for quotes…'
+ $('tray').textContent=s.installed?'Close this tab anytime. Keep the PC awake. Double-click the icon by the clock to reopen. Right-click to quit.':'Keep the Start Ticker window open. You can close this browser tab.'
+ $('steps').hidden=connected&&!f.test
+ $('guide').textContent=f.test?'Check the sign for PIXEL 96x16 OK':s.target?s.status:choosing?'2. Choose your sign':'1. Get your sign ready'
+ $('hint').textContent=f.test?'The ticker resumes automatically.':s.target?'Keep the sign powered. If it cannot connect, disconnect and scan again.':choosing?'Click your LED device below. The ticker starts automatically.':'Plug in the sign, close iPixel Color on your phone and turn on Bluetooth in Windows.'
+ $('begin').hidden=choosing||f.test
+ $('begin').disabled=scanning
+ $('begin').textContent=s.target?'Disconnect':scanning?'Searching…':'Find my panel'
+ $('test').disabled=!connected
  $('scan').textContent=s.target?'Disconnect':'Find panel'
  $('pause').textContent=cfg.scroll?(s.paused?'Show all stocks':'Loop one stock'):s.paused?'Resume rotation':'Pause rotation'
  $('refresh').disabled=s.busy
@@ -99,17 +118,28 @@ $('style').onchange=e=>save({scroll:e.target.value==='scroll'})
 $('seconds').onchange=e=>save({seconds:+e.target.value})
 for(let a of ['pause','test','refresh'])$(a).onclick=()=>act(a)
 $('scan').onclick=async()=>{
+ if(scanning)return
+ choosing=false
  let box=$('pair');box.replaceChildren()
  if(state?.target)return act('connect',{id:''})
- $('scan').disabled=true;part(box,'p','Scanning nearby devices…')
+ scanning=true;$('steps').hidden=false;$('begin').disabled=true;$('scan').disabled=true;part(box,'p','Scanning nearby devices…')
  try{
   let devices=await api('scan');box.replaceChildren()
-  if(!Object.keys(devices).length)part(box,'p','No panel found. Check Bluetooth and power, then try again.')
-  for(let [id,name] of Object.entries(devices))box.append(button(name+' · '+id,()=>{box.replaceChildren();act('connect',{id})}))
- }catch(e){box.textContent=e.message}finally{$('scan').disabled=false}
+  choosing=!!Object.keys(devices).length;if(!choosing)part(box,'p','No panel found. Check Bluetooth and power, then try again.')
+  for(let [id,name] of Object.entries(devices))box.append(button(name+' · '+id,()=>{choosing=false;box.replaceChildren();act('connect',{id})}))
+ }catch(e){box.textContent=e.message}finally{scanning=false;$('scan').disabled=false;$('begin').disabled=false}
+}
+$('begin').onclick=()=>$('scan').click()
+$('brightness').onchange=e=>act('brightness',{level:+e.target.value})
+$('autorun').onchange=e=>act('autorun',{enabled:e.target.checked})
+$('updates').onclick=async()=>{
+ if(checking)return
+ checking=true;$('updates').disabled=true;$('release').textContent='Checking GitHub…'
+ try{await api('updates')}catch(e){$('error').textContent=e.message}
+ finally{checking=false;$('updates').disabled=false}
 }
 async function poll(){
- try{let s=await api('state');if(!locked)show(s)}catch{$('status').textContent='Connection lost. Reopen Start Ticker.'}
+ try{let s=await api('state');if(!locked)show(s)}catch{$('status').textContent='Ticker stopped. Open Market Tape again.'}
  setTimeout(poll,700)
 }
 poll()
