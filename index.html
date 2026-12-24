@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Tape • iPixel</title>
+<style>
+*{box-sizing:border-box}body{background:#f1f4f6;color:#152738;margin:0;font:15px system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:28px 22px}header,.row,.bar,form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bar,header{justify-content:space-between}header{margin-bottom:24px}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:-1px}h2{font-size:18px;letter-spacing:-.4px;margin-bottom:14px}b.logo{display:inline-block;color:#0c3735;background:#50e7b4;padding:4px 10px;border-radius:10px;margin-right:10px}button,input,select{font:inherit;font-size:14px;font-weight:550;border:1px solid #d5dee4;border-radius:9px;padding:10px 12px;background:white;color:inherit;min-width:0}button{cursor:pointer}button:hover{border-color:#119578}button:disabled{opacity:.55;cursor:default}.primary{background:#104f45;color:white;border-color:transparent}button:focus-visible,input:focus,select:focus{outline:2px solid #20bb95}small,p,label{font-size:13px;line-height:1.6;color:#586b7b}#hero{background:linear-gradient(115deg,#132537,#0d1827);color:white;padding:22px 26px;border-radius:20px;box-shadow:0 12px 28px #18384d16}#hero small{color:#bfd0df}#hero button{background:#253749;border-color:#425463;font-size:13px;padding:7px 12px}#badge{color:#68eec2;font:600 12px monospace;letter-spacing:1.7px}canvas{display:block;width:100%;background:#060d16;border-radius:9px;margin:18px 0;padding:1.6%;box-shadow:0 0 0 1px #364656}section{background:white;padding:22px;border:1px solid #dee5ea;border-radius:16px}article{display:grid;grid-template-columns:1.65fr 1fr;gap:18px;margin:20px 0}input{flex:1;width:120px;text-transform:uppercase}input::placeholder{text-transform:none}.chips button{font:12px monospace;padding:5px 8px;background:#f5f8fa;border:0}.chips{gap:5px;margin:11px 0 16px}.stock{display:grid;grid-template-columns:1fr auto 85px 32px;align-items:center;gap:8px;padding:12px 5px;border-top:1px solid #edf0f3;font-variant-numeric:tabular-nums}.stock button{background:none;border:none;padding:3px;text-align:left;font-weight:700}.stock button:last-child{text-align:center;color:#758594;font-size:18px}.stock small{display:block;font-weight:400;font-size:11px}.stock span{text-align:right}.stock strong{text-align:center;font-size:13px;background:#edf1f4;padding:5px;border-radius:6px}.stock .up{color:#06704e;background:#dcf8ed}.stock .down{color:#b12642;background:#ffebeb}.chosen{color:#00785c}.chosen:before{content:'● ';font-size:10px}aside section+section{margin-top:16px}aside p{margin:10px 0}select{width:100%;margin:6px 0 12px}#status{overflow-wrap:anywhere;font-weight:600;color:#146252}#error{color:#b12642}#pair:empty,#error:empty{display:none}footer{text-align:center}hr{border:none;border-top:1px solid #edf0f3;margin:16px 0} @media(max-width:760px){article{grid-template-columns:1fr}main{padding:14px}section,#hero{padding:15px}.stock{grid-template-columns:1fr auto 65px 20px;font-size:13px;gap:4px}.stock strong{font-size:11px}h1{font-size:21px}}
+</style>
+<main>
+<header><h1><b class="logo"><svg width="20" height="17" viewBox="0 0 20 17"><path d="M1 15L7 8L11 11L19 2M12 2H19V9" fill="none" stroke="currentColor" stroke-width="2"/></svg></b>Market Tape</h1><small>iPixel Color &nbsp; / &nbsp; 96 × 16</small></header>
+<div id="hero"><div class="bar"><span id="badge">PANEL PREVIEW</span><button id="pause">Pause rotation</button></div>
+<canvas id="matrix" width="1152" height="192" aria-label="LED preview"></canvas>
+<div class="bar"><small id="caption"></small><small id="mode"></small></div></div>
+<p role="alert" id="error"></p>
+<article><section><div class="bar"><h2>Watchlist</h2><button id="refresh">↻ Refresh</button></div>
+<form style="margin-top:12px"><input id="symbol" maxlength="10" aria-label="Stock symbol" placeholder="Enter a symbol, e.g. TD.TO" required><button class="primary">+ Add stock</button></form>
+<div class="chips row" id="chips"></div><div id="list"></div><hr>
+<p>Select a ticker to show it now. Use .TO for Toronto stocks. Prices use the listed currency. Times are local.</p></section>
+<aside><section><h2>Bluetooth panel</h2><p id="status">Preview only</p><p>Power the panel and close iPixel Color on your phone before scanning.</p>
+<div class="row"><button class="primary" id="scan">Find panel</button><button id="test">Test pattern</button></div><div id="pair"></div></section>
+<section><h2>Display</h2><label>Style<select id="style"><option value="cards">Colour cards</option><option value="scroll">Scrolling ticker</option></select></label>
+<label>Time per stock<select id="seconds"><option value="6">6 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="25">25 seconds</option><option value="40">40 seconds</option></select></label>
+<p id="note">Green for gains, red for losses. Changes are relative to the previous close.</p></section></aside></article>
+<footer><small>Yahoo Finance · Latest regular-session quotes · Checks every 2 minutes · Prices may be delayed</small></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), ctx=$('matrix').getContext('2d')
+let state, lastList='', lastFrame='', bitmap, scrolling=false, start=0, locked=false
+async function api(action,params={}){
+ const r=await fetch('/api',{method:'POST',headers:{'X-Ticker':'1','Content-Type':'application/json'},body:JSON.stringify({action,...params})})
+ const data=await r.json()
+ if(!r.ok)throw Error(data.error)
+ return data
+}
+function button(text,fn){let b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b}
+function part(parent,tag,text,cls=''){let el=document.createElement(tag);el.className=cls;el.textContent=text;parent.append(el);return el}
+function show(s){
+ state=s
+ let f=s.frame, cfg=s.settings
+ $('status').textContent=s.status
+ $('scan').textContent=s.target?'Disconnect':'Find panel'
+ $('pause').textContent=s.paused?'Resume rotation':'Pause rotation'
+ $('refresh').disabled=s.busy
+ $('refresh').textContent=s.busy?'Updating…':'↻ Refresh'
+ $('style').value=cfg.scroll?'scroll':'cards'
+ $('seconds').value=cfg.seconds
+ $('note').textContent=cfg.scroll?'The panel scrolls one stock at a time in its change colour. Preview motion is approximate. Increase the time if text gets cut off.':'Green for gains, red for losses. Changes are relative to the previous close.'
+ $('badge').textContent=f.test?'TEST PATTERN':'PANEL PREVIEW'
+ $('mode').textContent=f.scrolling?'Scrolling · '+cfg.seconds+'s':'Colour cards · '+cfg.seconds+'s'
+ $('caption').textContent=f.test?'Look for PIXEL 96x16 OK':(f.text||'Loading…')+' '+(s.quotes[f.symbol]?.currency||'')
+ let key=JSON.stringify(f)
+ if(key!==lastFrame && f.image){
+  lastFrame=key;let img=new Image()
+  img.onload=()=>{if(lastFrame!==key)return;let c=document.createElement('canvas');c.width=96;c.height=16;let g=c.getContext('2d');g.drawImage(img,0,0);bitmap=g.getImageData(0,0,96,16).data;scrolling=f.scrolling;start=performance.now();paint(start)}
+  img.src='data:image/png;base64,'+f.image
+ }
+ let rows=JSON.stringify([cfg.symbols,s.quotes,f.symbol])
+ if(rows===lastList)return
+ lastList=rows;$('list').replaceChildren();$('chips').replaceChildren()
+ for(let t of ['AAPL','NVDA','MSFT','TSLA','RY.TO','TD.TO','SHOP.TO','ENB.TO'])
+  if(!cfg.symbols.includes(t))$('chips').append(button('+ '+t,()=>add(t)))
+ for(let t of cfg.symbols){
+  let q=s.quotes[t],row=part($('list'),'div','','stock'),pick=button(t,()=>act('select',{symbol:t}))
+  pick.disabled=!q?.price;pick.className=f.symbol===t?'chosen':'';row.append(pick)
+  part(pick,'small',q?.stamp?new Date(q.stamp*1000).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):q?.error||'Fetching…')
+  let price=part(row,'span',q?.price||'—');part(price,'small',q?.currency||'')
+  let p=q?.pct;part(row,'strong',p==null?'—':(p>0?'+':'')+p.toFixed(2)+'%',p>0?'up':p<0?'down':'')
+  let del=button('×',()=>save({symbols:cfg.symbols.filter(x=>x!==t)}));del.title='Remove '+t;del.disabled=cfg.symbols.length===1;row.append(del)
+ }
+}
+function paint(now){
+ if(!bitmap)return
+ let dx=scrolling?Math.floor((now-start)/55)%106:0
+ ctx.clearRect(0,0,1152,192)
+ for(let y=0;y<16;y++)for(let x=0;x<96;x++){
+  let u=(x+dx)%106,i=4*(96*y+u),[r,g,b]=u<96?[bitmap[i],bitmap[i+1],bitmap[i+2]]:[0,0,0]
+  ctx.fillStyle=Math.max(r,g,b)<32?'#14212e':scrolling?'#'+state.frame.color:'rgb('+r+','+g+','+b+')'
+  ctx.beginPath();ctx.arc(x*12+6,y*12+6,4.7,0,Math.PI*2);ctx.fill()
+ }
+}
+setInterval(()=>{if(scrolling)paint(performance.now())},55)
+async function act(a,p={}){
+ if(locked)return
+ locked=true;$('error').textContent=''
+ try{show(await api(a,p))}catch(e){$('error').textContent=e.message}finally{locked=false}
+}
+function save(changes){return act('save',{...state.settings,...changes})}
+function add(t){if(!state)return;save({symbols:[...new Set([...state.settings.symbols,t])]});$('symbol').value=''}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();add($('symbol').value.toUpperCase().trim())}
+$('style').onchange=e=>save({scroll:e.target.value==='scroll'})
+$('seconds').onchange=e=>save({seconds:+e.target.value})
+for(let a of ['pause','test','refresh'])$(a).onclick=()=>act(a)
+$('scan').onclick=async()=>{
+ let box=$('pair');box.replaceChildren()
+ if(state?.target)return act('connect',{id:''})
+ $('scan').disabled=true;part(box,'p','Scanning nearby devices…')
+ try{
+  let devices=await api('scan');box.replaceChildren()
+  if(!Object.keys(devices).length)part(box,'p','No panel found. Check Bluetooth and power, then try again.')
+  for(let [id,name] of Object.entries(devices))box.append(button(name+' · '+id,()=>{box.replaceChildren();act('connect',{id})}))
+ }catch(e){box.textContent=e.message}finally{$('scan').disabled=false}
+}
+async function poll(){
+ try{let s=await api('state');if(!locked)show(s)}catch{$('status').textContent='Connection lost. Reopen Start Ticker.'}
+ setTimeout(poll,700)
+}
+poll()
+</script></html>
