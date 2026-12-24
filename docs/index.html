@@ -13,25 +13,31 @@
 <article><section><div class="bar"><h2>Watchlist</h2><button id="refresh">↻ Refresh</button></div>
 <form style="margin-top:12px"><input id="symbol" maxlength="10" aria-label="Stock symbol" placeholder="Enter a symbol, e.g. TD.TO" required><button class="primary">+ Add stock</button></form>
 <div class="chips row" id="chips"></div><div id="list"></div><hr>
-<p>Select a ticker to show it now. Use .TO for Toronto stocks. Prices use the listed currency. Dates refer to trading sessions. Keep this tab open and awake for updates.</p></section>
+<p>Select a ticker to show it now. Use .TO for Toronto stocks. Prices use the listed currency. Dates refer to trading sessions. Keep this page active for fresh prices. A locked phone or closed tab can stop updates.</p></section>
 <aside><section><h2>Bluetooth panel</h2><p id="status">Preview only</p><p>Power the sign, close iPixel Color, then choose your panel in the Bluetooth prompt. Only the selected device receives display data.</p>
-<div class="row"><button class="primary" id="scan">Find panel</button><button id="test">Test pattern</button></div><p id="help" hidden>This browser cannot connect directly. On iPhone or iPad, open this page in <a href="https://apps.apple.com/ca/app/bluefy-web-ble-browser/id1492822055">Bluefy</a>. On Android use Chrome. On Windows or Mac try Chrome or Edge. Use the full HTTPS page.</p><p>Watchlist saved in this browser. Symbols go to TradingView for quotes.</p></section>
-<section><h2>Display</h2><label>Style<select id="style"><option value="cards">Colour cards</option><option value="scroll">Scrolling ticker</option></select></label>
+<div class="row"><button class="primary" id="scan">Find panel</button><button id="test">Test pattern</button></div><p id="help" hidden>This browser cannot connect directly. On iPhone or iPad, open this page in <a href="https://apps.apple.com/ca/app/bluefy-web-ble-browser/id1492822055">Bluefy</a>. On Android use Chrome. On Windows or Mac try Chrome or Edge. Use the full HTTPS page.</p><p>For updates with the browser closed, connect the sign through the <a href="https://github.com/JeremyHennessy/IPixelstockapp#background-updates">Windows app</a> instead. Watchlist saved in this browser. Symbols go to TradingView for quotes.</p></section>
+<section><h2>Display</h2><label>Style<select id="style"><option value="cards">Colour cards</option><option value="scroll">Continuous right to left</option></select></label>
 <label>Time per stock<select id="seconds"><option value="6">6 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="25">25 seconds</option><option value="40">40 seconds</option></select></label>
 <p id="note">Green for gains, red for losses. Changes are relative to the previous close.</p></section></aside></article>
 <footer><small>TradingView · Delayed quotes · US and Toronto stocks · Checks every 2 minutes · Session dates shown</small></footer>
 </main>
 <script>
 const $=id=>document.getElementById(id), ctx=$('matrix').getContext('2d')
+let ribbon=[]
 let state, lastList='', lastFrame='', bitmap, scrolling=false, start=0
 const glyphs={"A": "7e0909097e", "B": "7f49494936", "C": "3e41414122", "D": "7f4141221c", "E": "7f494941", "F": "7f090901", "G": "3e41415172", "H": "7f0808087f", "I": "417f41", "J": "2040413f", "K": "7f08142241", "L": "7f404040", "M": "7f020c027f", "N": "7f0408107f", "O": "3e4141413e", "P": "7f09090906", "Q": "3e4151215e", "R": "7f09192946", "S": "2649494932", "T": "01017f0101", "U": "3f4040403f", "V": "1f2040201f", "W": "7f2018207f", "X": "6314081463", "Y": "0304780403", "Z": "6151494543", "0": "3e41413e", "1": "427f40", "2": "62514946", "3": "22494936", "4": "1814127f", "5": "27454539", "6": "3e494932", "7": "01710907", "8": "36494936", "9": "2649493e", ".": "60", "+": "08083e0808", "-": "08080808", "%": "6313086463", " ": "0000"}
 const storageKey='ipixel.market.v1'
 const valid=s=>/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(s)
-let cfg={symbols:['AAPL','RY.TO','NVDA'],seconds:10,scroll:false}
+let cfg={symbols:['AAPL','RY.TO','NVDA'],seconds:10,scroll:true}
 try{
  const o=JSON.parse(localStorage.getItem(storageKey))
  if(o?.symbols?.length && o.symbols.length<=16 && o.symbols.every(valid) && [6,10,15,25,40].includes(o.seconds))cfg=o
 }catch{}
+if(!localStorageSafe()){
+ cfg.scroll=true
+ try{localStorage.setItem(storageKey,JSON.stringify(cfg));localStorage.setItem('market.loop.v2','1')}catch{}
+}
+function localStorageSafe(){try{return localStorage.getItem('market.loop.v2')}catch{return false}}
 let quotes={}, current='', until=0, testUntil=0, paused=false, busy=false
 let device, writer, notify, pending, sending=false, sent='', connecting=false
 let message='Preview only', last='', frame={}, packet, session=0
@@ -50,20 +56,34 @@ function wrap(payload,scroll){
  buffer.set(payload,15)
  return buffer
 }
-function scrollPacket(text,color){
- const rgb=bytes(color),data=[text.length,0,1,1,1,70,0,...rgb,0,0,0,0]
- for(const char of text){
-  const cols=bytes(glyphs[char]||'00')
-  data.push(0,...rgb)
-  for(let row=0;row<16;row++){
-   let bits=0
-   for(let x=0;x<cols.length;x++)if(row>0 && cols[x]&(1<<Math.floor((row-1)/2)))bits|=1<<(x+1)
-   data.push(bits)
+function tapeColumns(symbols){
+ return symbols.map(s=>{
+  const q=quotes[s],color=q.pct<0?'ff4059':q.pct>0?'26ff91':'ffd05c'
+  const text=s+' '+q.price+(q.pct==null?'':' '+(q.pct>=0?'+':'')+q.pct.toFixed(2)+'%')
+  const cols=[]
+  for(const ch of text)cols.push(...bytes(glyphs[ch]),0)
+  cols.push(0,0,0,0,0,0)
+  while(cols.length%16)cols.push(0)
+  return [color,cols]
+ })
+}
+function scrollPacket(runs){
+ const data=[0,0,1,1,1,70,0,255,255,255,0,0,0,0]
+ for(const [color,cols] of runs){
+  for(let i=0;i<cols.length;i+=16){
+   data[0]++
+   data.push(1,...bytes(color))
+   for(let y=0;y<16;y++){
+    let bits=0
+    if(y>0&&y<15)for(let x=0;x<16;x++)if(cols[i+x]&(1<<Math.floor((y-1)/2)))bits|=1<<x
+    data.push(bits&255,bits>>>8)
+   }
   }
  }
+ if(data[0]>255)throw Error('Ticker exceeds the panel capacity')
  return wrap(data,true)
 }
-function render(symbol,q,test){
+function render(symbol,q,test,order){
  const color=q?.pct<0?'ff4059':q?.pct>0?'26ff91':'ffd05c'
  const scrolling=!!symbol && !test && cfg.scroll
  const parts=test?[['PIXEL','53caff'],['96X16','ffffff'],['OK','26ff91']]:
@@ -88,8 +108,9 @@ function render(symbol,q,test){
   for(let y=0;y<7;y++)if(bits&(1<<y))g.fillRect(Math.floor((96-cols.length)/2)+x,y+4,1,1)
  })
  const image=c.toDataURL('image/png').split(',')[1]
- packet=scrolling?scrollPacket(text+'   ',color):wrap(Uint8Array.from(atob(image),a=>a.charCodeAt(0)),false)
- return {image,text,color,symbol,test,scrolling}
+ const runs=scrolling?tapeColumns(order):[]
+ packet=scrolling?scrollPacket(runs):wrap(Uint8Array.from(atob(image),a=>a.charCodeAt(0)),false)
+ return {image,text,color,symbol,test,scrolling,runs}
 }
 function disconnect(reason){
  session++;const d=device
@@ -171,8 +192,8 @@ async function lookup(s){
    if(res.status===404)continue
    if(!res.ok)break
    const r=await res.json()
-   if(r.name!==name||!Number.isFinite(r.close)||r.close<=0||!Number.isFinite(r.time))continue
-   return {price:r.close.toFixed(r.close<1?4:2),pct:Number.isFinite(r.change)?Number(r.change.toFixed(2)):null,
+   if(r.name!==name||!Number.isFinite(r.close)||r.close<=0||r.close>1e12||!Number.isFinite(r.time))continue
+   return {price:r.close.toFixed(r.close<1?4:2),pct:Number.isFinite(r.change)&&Math.abs(r.change)<1e8?Number(r.change.toFixed(2)):null,
       currency:r.currency,stamp:r.time,exchange}
   }catch{break}finally{clearTimeout(timer)}
  }
@@ -192,13 +213,15 @@ async function refresh(all=true){
 }
 function tick(){
  const now=Date.now(),good=cfg.symbols.filter(s=>quotes[s]?.price)
- if(!good.includes(current)||(!paused && now>=until)){
+ if(!good.includes(current)||(!cfg.scroll && !paused && now>=until)){
   current=good[(good.indexOf(current)+1)%good.length]||''
   until=now+cfg.seconds*1000
  }
- const test=now<testUntil,key=JSON.stringify([current,quotes[current],cfg.scroll,test,!current&&busy])
- if(key!==last){frame=render(current,quotes[current],test);last=key}
- if(writer&&!connecting&&!sending&&key!==sent)send(key,packet)
+ const test=now<testUntil,i=good.indexOf(current)
+ const order=cfg.scroll && current?(paused?[current]:good.slice(i).concat(good.slice(0,i))):[]
+ const key=JSON.stringify([current,cfg.scroll?null:quotes[current],cfg.scroll,test,!current&&busy,order.map(s=>[s,quotes[s].price,quotes[s].pct])])
+ if(key!==last){frame=render(current,quotes[current],test,order);last=key}
+ if((!busy||test)&&writer&&!connecting&&!sending&&key!==sent)send(key,packet)
  show({settings:cfg,quotes,frame,paused,busy,status:supported?message:'Preview only · Bluetooth unavailable',target:device})
  $('scan').disabled=connecting||!supported
  $('scan').textContent=connecting?'Connecting…':device?'Disconnect':'Connect panel'
@@ -227,18 +250,22 @@ function show(s){
  let f=s.frame, cfg=s.settings
  $('status').textContent=s.status
 
- $('pause').textContent=s.paused?'Resume rotation':'Pause rotation'
+ $('pause').textContent=cfg.scroll?(s.paused?'Show all stocks':'Loop one stock'):s.paused?'Resume rotation':'Pause rotation'
  $('refresh').disabled=s.busy
  $('refresh').textContent=s.busy?'Updating…':'↻ Refresh'
  $('style').value=cfg.scroll?'scroll':'cards'
  $('seconds').value=cfg.seconds
- $('note').textContent=cfg.scroll?'The panel scrolls one stock at a time in its change colour. Preview motion is approximate. Increase the time if text gets cut off.':'Green for gains, red for losses. Changes are relative to the previous close.'
+ $('seconds').parentElement.hidden=cfg.scroll
+ $('note').textContent=cfg.scroll?'The watchlist loops from right to left. Tap a stock to start there. New prices can restart the loop. Preview speed is approximate.':'Green for gains, red for losses. Changes are relative to the previous close.'
  $('badge').textContent=f.test?'TEST PATTERN':'PANEL PREVIEW'
- $('mode').textContent=f.scrolling?'Scrolling · '+cfg.seconds+'s':'Colour cards · '+cfg.seconds+'s'
+ $('mode').textContent=f.scrolling?'Right to left · '+f.runs.length+(f.runs.length===1?' stock':' stocks'):'Colour cards · '+cfg.seconds+'s'
  $('caption').textContent=f.test?'Look for PIXEL 96X16 OK':(f.text||'Loading…')+' '+(s.quotes[f.symbol]?.currency||'')
  let key=JSON.stringify(f)
  if(key!==lastFrame && f.image){
-  lastFrame=key;let img=new Image()
+  lastFrame=key
+  ribbon=(f.runs||[]).flatMap(([ink,cols])=>cols.map(bits=>[bits,'#'+ink]))
+  scrolling=f.scrolling
+  let img=new Image()
   img.onload=()=>{if(lastFrame!==key)return;let c=document.createElement('canvas');c.width=96;c.height=16;let g=c.getContext('2d');g.drawImage(img,0,0);bitmap=g.getImageData(0,0,96,16).data;scrolling=f.scrolling;start=performance.now();paint(start)}
   img.src='data:image/png;base64,'+f.image
  }
@@ -257,12 +284,17 @@ function show(s){
  }
 }
 function paint(now){
- if(!bitmap)return
- let dx=scrolling?Math.floor((now-start)/55)%106:0
+ if(!bitmap||scrolling&&!ribbon.length)return
+ let dx=scrolling?Math.floor((now-start)/55)%ribbon.length:0
  ctx.clearRect(0,0,1152,192)
  for(let y=0;y<16;y++)for(let x=0;x<96;x++){
-  let u=(x+dx)%106,i=4*(96*y+u),[r,g,b]=u<96?[bitmap[i],bitmap[i+1],bitmap[i+2]]:[0,0,0]
-  ctx.fillStyle=Math.max(r,g,b)<32?'#14212e':scrolling?'#'+state.frame.color:'rgb('+r+','+g+','+b+')'
+  if(scrolling){
+   const [bits,ink]=ribbon[(x+dx)%ribbon.length]
+   ctx.fillStyle=y>0&&y<15&&(bits&(1<<Math.floor((y-1)/2)))?ink:'#14212e'
+  }else{
+   let i=4*(96*y+x),r=bitmap[i],g=bitmap[i+1],b=bitmap[i+2]
+   ctx.fillStyle=Math.max(r,g,b)<32?'#14212e':'rgb('+r+','+g+','+b+')'
+  }
   ctx.beginPath();ctx.arc(x*12+6,y*12+6,4.7,0,Math.PI*2);ctx.fill()
  }
 }
