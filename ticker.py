@@ -18,7 +18,7 @@ from bleak import BleakScanner
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = Path.home() / ".ipixel-stock.json"
-DEFAULT = dict(symbols=["AAPL", "RY.TO", "NVDA"], seconds=10, scroll=False)
+DEFAULT = dict(symbols=["AAPL", "RY.TO", "NVDA"], seconds=10, scroll=True)
 SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9.-]{0,9}")
 settings = DEFAULT.copy()
 quotes = {}
@@ -66,7 +66,9 @@ def fetch(symbol):
                          if c and (t + offset) // 86400 < day]
                 if prior:
                     pct = 100 * (price / prior[-1] - 1)
-            pct = round(float(pct), 2) if pct is not None and math.isfinite(float(pct)) else None
+            pct = (round(float(pct), 2) or 0.0) if pct is not None and math.isfinite(float(pct)) and abs(float(pct)) < 1e8 else None
+            if price > 1e12:
+                raise ValueError()
             return dict(price=f"{price:.2f}" if price >= 1 else f"{price:.4f}",
                         pct=pct, stamp=stamp, currency=m["currency"],
                         name=m.get("shortName") or m.get("longName") or symbol)
@@ -159,26 +161,63 @@ def render(symbol, q, testing=False):
     return out.getvalue(), text, color
 
 
+def tape_columns(symbols):
+    runs = []
+    for s in symbols:
+        _, text, color = render(s, quotes[s])
+        cols = []
+        for ch in text:
+            cols.extend(bytes.fromhex(GLYPHS[ch]))
+            cols.append(0)
+        cols.extend([0] * (6 + (-(len(cols)+6)) % 16))
+        runs.append([color, cols])
+    return runs
+
+
+def tape_plan(runs):
+    from pypixelcolor.commands.send_text import build_text_send_plan
+    from pypixelcolor.commands.send_text.encoding import encode_character_block
+    data = bytearray([0, 0, 1, 1, 1, 70, 0, 255, 255, 255, 0, 0, 0, 0])
+    for color, cols in runs:
+        for start in range(0, len(cols), 16):
+            block = bytearray()
+            for y in range(16):
+                bits = 0
+                if 0 < y < 15:
+                    for x, col in enumerate(cols[start:start+16]):
+                        if col & (1 << ((y-1)//2)):
+                            bits |= 1 << x
+                block.extend(bits.to_bytes(2, 'little'))
+            data.extend(encode_character_block(block, 16, bytes.fromhex(color), char_width=16))
+            data[0] += 1
+    return build_text_send_plan(bytes(data))
+
+
 async def display():
     global status, frame, current, switch, target
     client = None
-    resend = 0
+    runs = []
     address = last = key = None
     retry = 0
     while True:
         now = time.monotonic()
         good = [s for s in settings["symbols"] if "price" in quotes.get(s, {})]
-        if current not in good or (now >= switch and not paused):
+        if current not in good or (now >= switch and not paused and not settings["scroll"]):
             current = good[(good.index(current)+1) % len(good)] if current in good else next(iter(good), "")
             switch = now + settings["seconds"]
         testing = now < test_until
         q = quotes.get(current, {} if busy or not quotes else {"error": True})
         scroll = settings["scroll"] and bool(current) and not testing
-        new = (current, q, testing, scroll)
+        order = good[good.index(current):]+good[:good.index(current)] if scroll else []
+        if paused:
+            order = order[:1]
+        prices = [(s, quotes[s]["price"], quotes[s].get("pct")) for s in order]
+        new = (current, None if scroll else q, testing, scroll, prices)
         if new != key:
             key = new
             png, text, color = render(current, q, testing)
-            frame = dict(image=base64.b64encode(png).decode(), text=text, color=color,
+            runs = tape_columns(order)
+            frame = dict(runs=runs, image=base64.b64encode(png).decode(), text=text, color=color,
                          symbol=current, test=testing, scrolling=scroll)
         if target != address:
             if client:
@@ -195,12 +234,14 @@ async def display():
                     if (info.width, info.height) != (96, 16):
                         raise ValueError(f"Expected 96 × 16, detected {info.width} × {info.height}")
                     last = None
-                if key != last or now >= resend:
-                    op = (client.send_text(text+"   ", animation=1, color=color, speed=70)
+                if not client._session.is_connected:
+                    raise ConnectionError("Panel disconnected")
+                if key != last and (not busy or testing):
+                    op = (client._session.execute_command(tape_plan, runs)
                           if scroll else client.send_image_hex(png.hex(), ".png"))
                     await asyncio.wait_for(op, 15)
                     status = "Sent to " + devices.get(address, address)
-                    last, resend = key, now + 90
+                    last = key
             except Exception as exc:
                 status = f"{str(exc) or type(exc).__name__} · Retry in 12s"
                 await close(client)
