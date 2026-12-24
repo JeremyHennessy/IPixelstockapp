@@ -34,6 +34,50 @@ switch = 0
 paused = False
 
 
+VERSION = "1.0.0"
+installed = autorun = False
+saved_panel = ""
+last_check = 0
+update_note = ""
+update_ready = False
+brightness = None
+
+
+def persist():
+    tmp = CONFIG.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dict(settings, panel=saved_panel, brightness=brightness)))
+    tmp.replace(CONFIG)
+
+
+def start_at_login(enable=None):
+    import winreg
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_READ | winreg.KEY_WRITE) as key:
+        if enable is True:
+            command = f'"{ROOT / "runtime" / "pythonw.exe"}" "{ROOT / "desktop.py"}" --background'
+            winreg.SetValueEx(key, "MarketTape", 0, winreg.REG_SZ, command)
+        elif enable is False:
+            try:
+                winreg.DeleteValue(key, "MarketTape")
+            except FileNotFoundError:
+                pass
+        try:
+            return bool(winreg.QueryValueEx(key, "MarketTape")[0])
+        except FileNotFoundError:
+            return False
+
+
+def latest_version():
+    req = urllib.request.Request("https://api.github.com/repos/JeremyHennessy/IPixelstockapp/releases/latest",
+                                 headers={"User-Agent": "MarketTape/"+VERSION})
+    with urllib.request.urlopen(req, timeout=8) as response:
+        info = json.load(response)
+    version = info["tag_name"].removeprefix("v")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not any(
+            a["name"] == "MarketTape-Setup.exe" for a in info["assets"]):
+        raise ValueError()
+    return version
+
+
 def validate(data):
     names = data["symbols"]
     if not isinstance(names, list) or not 1 <= len(names) <= 16 or not all(
@@ -78,7 +122,7 @@ def fetch(symbol):
 
 
 async def feed():
-    global busy, refresh
+    global busy, refresh, last_check
     while True:
         due = [s for s in settings["symbols"] if s not in quotes]
         if time.monotonic() >= refresh:
@@ -91,6 +135,7 @@ async def feed():
                 if s in settings["symbols"]:
                     quotes[s] = result
             await asyncio.gather(*(update(s) for s in due))
+            last_check = int(time.time())
             busy = False
         await asyncio.sleep(.4)
 
@@ -194,7 +239,7 @@ def tape_plan(runs):
 
 
 async def display():
-    global status, frame, current, switch, target
+    global status, frame, current, switch, target, saved_panel
     client = None
     runs = []
     address = last = key = None
@@ -233,14 +278,23 @@ async def display():
                     info = client.get_device_info()
                     if (info.width, info.height) != (96, 16):
                         raise ValueError(f"Expected 96 × 16, detected {info.width} × {info.height}")
-                    last = None
+                    last = applied = None
                 if not client._session.is_connected:
                     raise ConnectionError("Panel disconnected")
+                if target != address:
+                    continue
+                if brightness is not None and applied != brightness:
+                    level = brightness
+                    await asyncio.wait_for(client.set_brightness(level), 10)
+                    applied = level
                 if key != last and (not busy or testing):
                     op = (client._session.execute_command(tape_plan, runs)
                           if scroll else client.send_image_hex(png.hex(), ".png"))
                     await asyncio.wait_for(op, 15)
-                    status = "Sent to " + devices.get(address, address)
+                    if address == target and address != saved_panel and address in devices:
+                        saved_panel = address
+                        persist()
+                    status = "Connected · " + devices.get(address, address)
                     last = key
             except Exception as exc:
                 status = f"{str(exc) or type(exc).__name__} · Retry in 12s"
@@ -258,9 +312,13 @@ async def close(client):
 
 async def command(data):
     global settings, target, devices, test_until, refresh, current, switch, paused
+    global saved_panel, brightness, autorun, update_note, update_ready
     action = data.get("action")
     if action == "scan":
-        found = await BleakScanner.discover(timeout=5)
+        try:
+            found = await BleakScanner.discover(timeout=5)
+        except Exception as e:
+            raise ValueError("Check Bluetooth in Windows Settings, then scan again. " + str(e)) from e
         devices = {d.address: d.name for d in found if d.name and
                    any(word in d.name.upper() for word in ("LED", "PIXEL", "YF_"))}
         return devices
@@ -268,14 +326,27 @@ async def command(data):
         if data["id"] and data["id"] not in devices:
             raise ValueError("Scan again")
         target = data["id"]
+        if not target:
+            saved_panel = ""
+            persist()
+    elif action == "brightness" and data.get("level") in (10, 25, 50, 75, 100):
+        brightness = int(data["level"])
+        persist()
+    elif action == "autorun" and installed and type(data.get("enabled")) is bool:
+        autorun = start_at_login(data["enabled"])
+    elif action == "updates":
+        try:
+            version = await asyncio.to_thread(latest_version)
+            update_ready = tuple(map(int, version.split("."))) > tuple(map(int, VERSION.split(".")))
+            update_note = "Version "+version+" available." if update_ready else "You have the latest version."
+        except Exception:
+            update_note = "Could not check GitHub. Try again later."
     elif action == "test":
         test_until = time.monotonic()+8
     elif action == "save":
         updated = validate(data)
-        tmp = CONFIG.with_suffix(".tmp")
-        tmp.write_text(json.dumps(updated))
-        tmp.replace(CONFIG)
         settings = updated
+        persist()
         for s in list(quotes):
             if s not in updated["symbols"]:
                 del quotes[s]
@@ -290,7 +361,9 @@ async def command(data):
     elif action != "state":
         raise ValueError("Please try again")
     return dict(settings=settings.copy(), quotes=quotes.copy(), status=status, target=target,
-                frame=frame, paused=paused, busy=busy)
+                frame=frame, paused=paused, busy=busy, installed=installed, autorun=autorun,
+                brightness=brightness, version=VERSION, checked=last_check, saved=bool(saved_panel),
+                updateNote=update_note, updateReady=update_ready)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -325,15 +398,26 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(json.dumps({"error": str(exc) or "Request failed"}).encode(), "application/json", 400)
 
 
-if __name__ == "__main__":
+def start(event_loop):
+    global settings, target, saved_panel, brightness, host, loop
     try:
-        settings = validate(json.loads(CONFIG.read_text()))
+        data = json.loads(CONFIG.read_text())
+        settings = validate(data)
+        if data.get("brightness") in (10, 25, 50, 75, 100):
+            brightness = data["brightness"]
+        if re.fullmatch(r"(?:[A-Fa-f0-9]{2}:){5}[A-Fa-f0-9]{2}", str(data.get("panel", ""))):
+            target = saved_panel = data["panel"]
     except (OSError, ValueError, TypeError, KeyError):
         pass
-    loop = asyncio.new_event_loop()
+    loop = event_loop
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     host = "127.0.0.1:%s" % server.server_port
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+if __name__ == "__main__":
+    server = start(asyncio.new_event_loop())
     print("Keep this window open. Open http://"+host+" in your browser.", flush=True)
     webbrowser.open("http://"+host)
     loop.create_task(feed())
