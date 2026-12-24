@@ -14,15 +14,16 @@
 <form style="margin-top:12px"><input id="symbol" maxlength="10" aria-label="Stock symbol" placeholder="Enter a symbol, e.g. TD.TO" required><button class="primary">+ Add stock</button></form>
 <div class="chips row" id="chips"></div><div id="list"></div><hr>
 <p>Select a ticker to show it now. Use .TO for Toronto stocks. Prices use the listed currency. Times are local.</p></section>
-<aside><section><h2>Bluetooth panel</h2><p id="status">Preview only</p><p>Power the panel and close iPixel Color on your phone before scanning.</p>
+<aside><section><h2>Bluetooth panel</h2><p id="status">Preview only</p><p>Close other Bluetooth controllers before scanning. Once connected, you can close this tab and lock your phone. Keep the PC awake and the Start Ticker window running.</p>
 <div class="row"><button class="primary" id="scan">Find panel</button><button id="test">Test pattern</button></div><div id="pair"></div></section>
-<section><h2>Display</h2><label>Style<select id="style"><option value="cards">Colour cards</option><option value="scroll">Scrolling ticker</option></select></label>
+<section><h2>Display</h2><label>Style<select id="style"><option value="cards">Colour cards</option><option value="scroll">Continuous right to left</option></select></label>
 <label>Time per stock<select id="seconds"><option value="6">6 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="25">25 seconds</option><option value="40">40 seconds</option></select></label>
 <p id="note">Green for gains, red for losses. Changes are relative to the previous close.</p></section></aside></article>
 <footer><small>Yahoo Finance · Latest regular-session quotes · Checks every 2 minutes · Prices may be delayed</small></footer>
 </main>
 <script>
 const $=id=>document.getElementById(id), ctx=$('matrix').getContext('2d')
+let ribbon=[]
 let state, lastList='', lastFrame='', bitmap, scrolling=false, start=0, locked=false
 async function api(action,params={}){
  const r=await fetch('/api',{method:'POST',headers:{'X-Ticker':'1','Content-Type':'application/json'},body:JSON.stringify({action,...params})})
@@ -37,18 +38,22 @@ function show(s){
  let f=s.frame, cfg=s.settings
  $('status').textContent=s.status
  $('scan').textContent=s.target?'Disconnect':'Find panel'
- $('pause').textContent=s.paused?'Resume rotation':'Pause rotation'
+ $('pause').textContent=cfg.scroll?(s.paused?'Show all stocks':'Loop one stock'):s.paused?'Resume rotation':'Pause rotation'
  $('refresh').disabled=s.busy
  $('refresh').textContent=s.busy?'Updating…':'↻ Refresh'
  $('style').value=cfg.scroll?'scroll':'cards'
  $('seconds').value=cfg.seconds
- $('note').textContent=cfg.scroll?'The panel scrolls one stock at a time in its change colour. Preview motion is approximate. Increase the time if text gets cut off.':'Green for gains, red for losses. Changes are relative to the previous close.'
+ $('seconds').parentElement.hidden=cfg.scroll
+ $('note').textContent=cfg.scroll?'The watchlist loops from right to left. Tap a stock to start there. New prices can restart the loop. Preview speed is approximate.':'Green for gains, red for losses. Changes are relative to the previous close.'
  $('badge').textContent=f.test?'TEST PATTERN':'PANEL PREVIEW'
- $('mode').textContent=f.scrolling?'Scrolling · '+cfg.seconds+'s':'Colour cards · '+cfg.seconds+'s'
+ $('mode').textContent=f.scrolling?'Right to left · '+f.runs.length+(f.runs.length===1?' stock':' stocks'):'Colour cards · '+cfg.seconds+'s'
  $('caption').textContent=f.test?'Look for PIXEL 96x16 OK':(f.text||'Loading…')+' '+(s.quotes[f.symbol]?.currency||'')
  let key=JSON.stringify(f)
  if(key!==lastFrame && f.image){
-  lastFrame=key;let img=new Image()
+  lastFrame=key
+  ribbon=(f.runs||[]).flatMap(([ink,cols])=>cols.map(bits=>[bits,'#'+ink]))
+  scrolling=f.scrolling
+  let img=new Image()
   img.onload=()=>{if(lastFrame!==key)return;let c=document.createElement('canvas');c.width=96;c.height=16;let g=c.getContext('2d');g.drawImage(img,0,0);bitmap=g.getImageData(0,0,96,16).data;scrolling=f.scrolling;start=performance.now();paint(start)}
   img.src='data:image/png;base64,'+f.image
  }
@@ -67,12 +72,17 @@ function show(s){
  }
 }
 function paint(now){
- if(!bitmap)return
- let dx=scrolling?Math.floor((now-start)/55)%106:0
+ if(!bitmap||scrolling&&!ribbon.length)return
+ let dx=scrolling?Math.floor((now-start)/55)%ribbon.length:0
  ctx.clearRect(0,0,1152,192)
  for(let y=0;y<16;y++)for(let x=0;x<96;x++){
-  let u=(x+dx)%106,i=4*(96*y+u),[r,g,b]=u<96?[bitmap[i],bitmap[i+1],bitmap[i+2]]:[0,0,0]
-  ctx.fillStyle=Math.max(r,g,b)<32?'#14212e':scrolling?'#'+state.frame.color:'rgb('+r+','+g+','+b+')'
+  if(scrolling){
+   const [bits,ink]=ribbon[(x+dx)%ribbon.length]
+   ctx.fillStyle=y>0&&y<15&&(bits&(1<<Math.floor((y-1)/2)))?ink:'#14212e'
+  }else{
+   let i=4*(96*y+x),r=bitmap[i],g=bitmap[i+1],b=bitmap[i+2]
+   ctx.fillStyle=Math.max(r,g,b)<32?'#14212e':'rgb('+r+','+g+','+b+')'
+  }
   ctx.beginPath();ctx.arc(x*12+6,y*12+6,4.7,0,Math.PI*2);ctx.fill()
  }
 }
