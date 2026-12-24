@@ -1,6 +1,6 @@
 # Market Tape for Windows
 
-[Download MarketTape-Setup.exe](https://github.com/JeremyHennessy/IPixelstockapp/releases/latest/download/MarketTape-Setup.exe) · [Web version](https://jeremyhennessy.github.io/IPixelstockapp/)
+[Download MarketTape-Setup.exe](https://github.com/JeremyHennessy/IPixelstockapp/releases/download/v1.0.0/MarketTape-Setup.exe) · [Web version](https://jeremyhennessy.github.io/IPixelstockapp/)
 
 ## First use
 
