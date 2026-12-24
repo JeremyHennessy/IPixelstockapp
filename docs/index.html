@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Tape • iPixel</title>
+<style>
+*{box-sizing:border-box}body{background:#f1f4f6;color:#152738;margin:0;font:15px system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:28px 22px}header,.row,.bar,form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bar,header{justify-content:space-between}header{margin-bottom:24px}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:-1px}h2{font-size:18px;letter-spacing:-.4px;margin-bottom:14px}b.logo{display:inline-block;color:#0c3735;background:#50e7b4;padding:4px 10px;border-radius:10px;margin-right:10px}button,input,select{font:inherit;font-size:14px;font-weight:550;border:1px solid #d5dee4;border-radius:9px;padding:10px 12px;background:white;color:inherit;min-width:0}button{cursor:pointer}button:hover{border-color:#119578}button:disabled{opacity:.55;cursor:default}.primary{background:#104f45;color:white;border-color:transparent}button:focus-visible,input:focus,select:focus{outline:2px solid #20bb95}small,p,label{font-size:13px;line-height:1.6;color:#586b7b}#hero{background:linear-gradient(115deg,#132537,#0d1827);color:white;padding:22px 26px;border-radius:20px;box-shadow:0 12px 28px #18384d16}#hero small{color:#bfd0df}#hero button{background:#253749;border-color:#425463;font-size:13px;padding:7px 12px}#badge{color:#68eec2;font:600 12px monospace;letter-spacing:1.7px}canvas{display:block;width:100%;background:#060d16;border-radius:9px;margin:18px 0;padding:1.6%;box-shadow:0 0 0 1px #364656}section{background:white;padding:22px;border:1px solid #dee5ea;border-radius:16px}article{display:grid;grid-template-columns:1.65fr 1fr;gap:18px;margin:20px 0}input{flex:1;width:120px;text-transform:uppercase}input::placeholder{text-transform:none}.chips button{font:12px monospace;padding:5px 8px;background:#f5f8fa;border:0}.chips{gap:5px;margin:11px 0 16px}.stock{display:grid;grid-template-columns:1fr auto 85px 32px;align-items:center;gap:8px;padding:12px 5px;border-top:1px solid #edf0f3;font-variant-numeric:tabular-nums}.stock button{background:none;border:none;padding:3px;text-align:left;font-weight:700}.stock button:last-child{text-align:center;color:#758594;font-size:18px}.stock small{display:block;font-weight:400;font-size:11px}.stock span{text-align:right}.stock strong{text-align:center;font-size:13px;background:#edf1f4;padding:5px;border-radius:6px}.stock .up{color:#06704e;background:#dcf8ed}.stock .down{color:#b12642;background:#ffebeb}.chosen{color:#00785c}.chosen:before{content:'● ';font-size:10px}aside section+section{margin-top:16px}aside p{margin:10px 0}select{width:100%;margin:6px 0 12px}#status{overflow-wrap:anywhere;font-weight:600;color:#146252}#error{color:#b12642}#pair:empty,#error:empty{display:none}footer{text-align:center}hr{border:none;border-top:1px solid #edf0f3;margin:16px 0} @media(max-width:760px){article{grid-template-columns:1fr}aside{display:contents}aside section:first-child{order:-1}aside section+section{margin-top:0}main{padding:14px}.stock small{font-size:10px}.stock{overflow-wrap:anywhere}section,#hero{padding:15px}.stock{grid-template-columns:1fr auto 65px 20px;font-size:13px;gap:4px}.stock strong{font-size:11px}h1{font-size:21px}}
+</style>
+<main>
+<header><h1><b class="logo"><svg width="20" height="17" viewBox="0 0 20 17"><path d="M1 15L7 8L11 11L19 2M12 2H19V9" fill="none" stroke="currentColor" stroke-width="2"/></svg></b>Market Tape</h1><small>iPixel Color &nbsp; / &nbsp; 96 × 16</small></header>
+<div id="hero"><div class="bar"><span id="badge">PANEL PREVIEW</span><button id="pause">Pause rotation</button></div>
+<canvas id="matrix" width="1152" height="192" aria-label="LED preview"></canvas>
+<div class="bar"><small id="caption"></small><small id="mode"></small></div></div>
+<p role="alert" id="error"></p>
+<article><section><div class="bar"><h2>Watchlist</h2><button id="refresh">↻ Refresh</button></div>
+<form style="margin-top:12px"><input id="symbol" maxlength="10" aria-label="Stock symbol" placeholder="Enter a symbol, e.g. TD.TO" required><button class="primary">+ Add stock</button></form>
+<div class="chips row" id="chips"></div><div id="list"></div><hr>
+<p>Select a ticker to show it now. Use .TO for Toronto stocks. Prices use the listed currency. Dates refer to trading sessions. Keep this tab open and awake for updates.</p></section>
+<aside><section><h2>Bluetooth panel</h2><p id="status">Preview only</p><p>Power the sign, close iPixel Color, then choose your panel in the Bluetooth prompt. Only the selected device receives display data.</p>
+<div class="row"><button class="primary" id="scan">Find panel</button><button id="test">Test pattern</button></div><p id="help" hidden>This browser cannot connect directly. On iPhone or iPad, open this page in <a href="https://apps.apple.com/ca/app/bluefy-web-ble-browser/id1492822055">Bluefy</a>. On Android use Chrome. On Windows or Mac try Chrome or Edge. Use the full HTTPS page.</p><p>Watchlist saved in this browser. Symbols go to TradingView for quotes.</p></section>
+<section><h2>Display</h2><label>Style<select id="style"><option value="cards">Colour cards</option><option value="scroll">Scrolling ticker</option></select></label>
+<label>Time per stock<select id="seconds"><option value="6">6 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="25">25 seconds</option><option value="40">40 seconds</option></select></label>
+<p id="note">Green for gains, red for losses. Changes are relative to the previous close.</p></section></aside></article>
+<footer><small>TradingView · Delayed quotes · US and Toronto stocks · Checks every 2 minutes · Session dates shown</small></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), ctx=$('matrix').getContext('2d')
+let state, lastList='', lastFrame='', bitmap, scrolling=false, start=0
+const glyphs={"A": "7e0909097e", "B": "7f49494936", "C": "3e41414122", "D": "7f4141221c", "E": "7f494941", "F": "7f090901", "G": "3e41415172", "H": "7f0808087f", "I": "417f41", "J": "2040413f", "K": "7f08142241", "L": "7f404040", "M": "7f020c027f", "N": "7f0408107f", "O": "3e4141413e", "P": "7f09090906", "Q": "3e4151215e", "R": "7f09192946", "S": "2649494932", "T": "01017f0101", "U": "3f4040403f", "V": "1f2040201f", "W": "7f2018207f", "X": "6314081463", "Y": "0304780403", "Z": "6151494543", "0": "3e41413e", "1": "427f40", "2": "62514946", "3": "22494936", "4": "1814127f", "5": "27454539", "6": "3e494932", "7": "01710907", "8": "36494936", "9": "2649493e", ".": "60", "+": "08083e0808", "-": "08080808", "%": "6313086463", " ": "0000"}
+const storageKey='ipixel.market.v1'
+const valid=s=>/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(s)
+let cfg={symbols:['AAPL','RY.TO','NVDA'],seconds:10,scroll:false}
+try{
+ const o=JSON.parse(localStorage.getItem(storageKey))
+ if(o?.symbols?.length && o.symbols.length<=16 && o.symbols.every(valid) && [6,10,15,25,40].includes(o.seconds))cfg=o
+}catch{}
+let quotes={}, current='', until=0, testUntil=0, paused=false, busy=false
+let device, writer, notify, pending, sending=false, sent='', connecting=false
+let message='Preview only', last='', frame={}, packet, session=0
+const supported=window.isSecureContext && typeof navigator.bluetooth?.requestDevice==='function'
+const bytes=hex=>hex.match(/../g).map(v=>parseInt(v,16))
+function wrap(payload,scroll){
+ const buffer=new Uint8Array(15+payload.length), view=new DataView(buffer.buffer)
+ let crc=-1
+ for(let x of payload){
+  crc^=x
+  for(let i=0;i<8;i++)crc=crc&1?(crc>>>1)^0xedb88320:crc>>>1
+ }
+ view.setUint16(0,buffer.length,true)
+ buffer[2]=scroll?0:2;buffer[3]=scroll?1:0
+ view.setUint32(5,payload.length,true);view.setUint32(9,~crc,true)
+ buffer.set(payload,15)
+ return buffer
+}
+function scrollPacket(text,color){
+ const rgb=bytes(color),data=[text.length,0,1,1,1,70,0,...rgb,0,0,0,0]
+ for(const char of text){
+  const cols=bytes(glyphs[char]||'00')
+  data.push(0,...rgb)
+  for(let row=0;row<16;row++){
+   let bits=0
+   for(let x=0;x<cols.length;x++)if(row>0 && cols[x]&(1<<Math.floor((row-1)/2)))bits|=1<<(x+1)
+   data.push(bits)
+  }
+ }
+ return wrap(data,true)
+}
+function render(symbol,q,test){
+ const color=q?.pct<0?'ff4059':q?.pct>0?'26ff91':'ffd05c'
+ const scrolling=!!symbol && !test && cfg.scroll
+ const parts=test?[['PIXEL','53caff'],['96X16','ffffff'],['OK','26ff91']]:
+  !symbol?[[busy?'LOADING':'NO DATA','ffd05c']]:
+  [[symbol,'53caff'],[q.price,'ffffff'],[q.pct==null?'':(q.pct>0?'+':'')+q.pct.toFixed(2)+'%',color]]
+ const text=parts.map(p=>p[0]).join(' ').trim()
+ const c=document.createElement('canvas');c.width=96;c.height=16
+ const g=c.getContext('2d');g.fillStyle='black';g.fillRect(0,0,96,16)
+ const cols=[]
+ for(const [word,ink] of parts){
+  for(let char of word){
+   for(let n of bytes(glyphs[char]||'00'))cols.push([n,ink])
+   cols.push([0,ink])
+  }
+  cols.push([0,ink],[0,ink])
+ }
+ cols.splice(-3)
+ if(cols.length>96){
+  g.font='bold 10px monospace';g.fillStyle='#'+color;g.textAlign='center';g.fillText(text,48,11,94)
+ }else cols.forEach(([bits,ink],x)=>{
+  g.fillStyle='#'+ink
+  for(let y=0;y<7;y++)if(bits&(1<<y))g.fillRect(Math.floor((96-cols.length)/2)+x,y+4,1,1)
+ })
+ const image=c.toDataURL('image/png').split(',')[1]
+ packet=scrolling?scrollPacket(text+'   ',color):wrap(Uint8Array.from(atob(image),a=>a.charCodeAt(0)),false)
+ return {image,text,color,symbol,test,scrolling}
+}
+function disconnect(reason){
+ session++;const d=device
+ device=writer=notify=null;sent='';connecting=false
+ pending?.reject(Error('Disconnected'));pending=null
+ if(d?.gatt.connected)d.gatt.disconnect()
+ message=reason;tick()
+}
+async function transmit(data,info=false){
+ const w=writer
+ let timer,waiter
+ const reply=new Promise((resolve,reject)=>{
+  waiter={resolve,reject,info}
+  pending=waiter
+  timer=setTimeout(()=>reject(Error('No panel acknowledgement. Close iPixel Color and reconnect.')),10000)
+ })
+ async function write(){
+  for(let i=0;i<data.length;i+=20){
+   if(w!==writer || pending!==waiter)throw Error('Disconnected')
+   const chunk=data.slice(i,i+20)
+   if(w.writeValueWithResponse && w.properties?.write)await w.writeValueWithResponse(chunk)
+   else if(w.writeValue)await w.writeValue(chunk)
+   else await w.writeValueWithoutResponse(chunk)
+  }
+ }
+ try{return (await Promise.all([reply,write()]))[0]}
+ finally{clearTimeout(timer);if(pending===waiter)pending=null}
+}
+async function pair(){
+ if(device)return disconnect('Disconnected')
+ if(connecting||!supported)return
+ const token=++session
+ connecting=true;message='Choose your LED panel…';tick()
+ try{
+  const d=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[0x00fa,0xfa00]})
+  device=d
+  d.addEventListener('gattserverdisconnected',()=>{if(device===d)disconnect('Connection lost. Tap Connect panel to retry.')},{once:true})
+  message='Checking panel…';tick()
+  const gatt=await d.gatt.connect()
+  if(token!==session){gatt.disconnect();return}
+  let service
+  try{service=await gatt.getPrimaryService(0x00fa)}catch{service=await gatt.getPrimaryService(0xfa00)}
+  const w=await service.getCharacteristic(0xfa02), n=await service.getCharacteristic(0xfa03)
+  n.addEventListener('characteristicvaluechanged',e=>{
+   if(token!==session||!pending)return
+   const v=e.target.value,a=new Uint8Array(v.buffer,v.byteOffset,v.byteLength)
+   if(a.length<5)return
+   if(pending.info && a[4]>=128)pending.resolve(a[4])
+   if(!pending.info && a[0]===5 && a[4]===3)pending.resolve(true)
+  })
+  await n.startNotifications()
+  if(token!==session)return
+  writer=w;notify=n
+  const now=new Date()
+  const type=await transmit(Uint8Array.of(8,0,1,128,now.getHours(),now.getMinutes(),now.getSeconds(),0),true)
+  if(type!==132)throw Error('Expected a 96 × 16 panel. Device type '+type+' was not recognized.')
+  if(token!==session)return
+  connecting=false;message='Connected · '+(d.name||'iPixel');sent='';tick()
+ }catch(e){
+  if(token===session)disconnect(e.name==='NotFoundError'?'No compatible panel selected. Enable Bluetooth, close iPixel Color and retry.':
+   ['SecurityError','NotAllowedError'].includes(e.name)?'Bluetooth permission denied. Check browser and system permissions.':e.message)
+ }
+}
+async function send(key,data){
+ const token=session
+ sending=true
+ try{
+  await transmit(data)
+  if(token===session){sent=key;message='Panel acknowledged · '+(device.name||'iPixel')}
+ }catch(e){if(token===session)disconnect(e.message)}
+ finally{sending=false}
+}
+async function lookup(s){
+ const tor=s.endsWith('.TO'),name=(tor?s.slice(0,-3):s).replaceAll('-','.')
+ for(const exchange of tor?['TSX']:['NASDAQ','NYSE','AMEX']){
+  const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),8000)
+  try{
+   const res=await fetch('https://scanner.tradingview.com/symbol?symbol='+encodeURIComponent(exchange+':'+name)+'&fields=name,close,change,currency,update_mode,time,description',{signal:ac.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'})
+   if(res.status===404)continue
+   if(!res.ok)break
+   const r=await res.json()
+   if(r.name!==name||!Number.isFinite(r.close)||r.close<=0||!Number.isFinite(r.time))continue
+   return {price:r.close.toFixed(r.close<1?4:2),pct:Number.isFinite(r.change)?Number(r.change.toFixed(2)):null,
+      currency:r.currency,stamp:r.time,exchange}
+  }catch{break}finally{clearTimeout(timer)}
+ }
+ return {error:'Quote unavailable'}
+}
+async function refresh(all=true){
+ if(busy)return
+ busy=true;tick()
+ const symbols=cfg.symbols.filter(s=>all||!quotes[s])
+ await Promise.all(symbols.map(async s=>{
+  const q=await lookup(s)
+  if(cfg.symbols.includes(s))quotes[s]=q
+  tick()
+ }))
+ busy=false;tick()
+ if(cfg.symbols.some(s=>!quotes[s]))refresh(false)
+}
+function tick(){
+ const now=Date.now(),good=cfg.symbols.filter(s=>quotes[s]?.price)
+ if(!good.includes(current)||(!paused && now>=until)){
+  current=good[(good.indexOf(current)+1)%good.length]||''
+  until=now+cfg.seconds*1000
+ }
+ const test=now<testUntil,key=JSON.stringify([current,quotes[current],cfg.scroll,test,!current&&busy])
+ if(key!==last){frame=render(current,quotes[current],test);last=key}
+ if(writer&&!connecting&&!sending&&key!==sent)send(key,packet)
+ show({settings:cfg,quotes,frame,paused,busy,status:supported?message:'Preview only · Bluetooth unavailable',target:device})
+ $('scan').disabled=connecting||!supported
+ $('scan').textContent=connecting?'Connecting…':device?'Disconnect':'Connect panel'
+}
+function act(action,p={}){
+ if(action==='save'){
+  if(p.symbols.length>16||!p.symbols.every(valid)){$('error').textContent='Use up to 16 valid stock symbols.';return}
+  $('error').textContent=''
+  cfg=p
+  try{localStorage.setItem(storageKey,JSON.stringify(cfg))}catch{$('error').textContent='Storage unavailable. Settings are temporary.'}
+  for(const s in quotes)if(!cfg.symbols.includes(s))delete quotes[s]
+  until=Date.now()+cfg.seconds*1000
+  refresh(false)
+ }
+ if(action==='test')testUntil=Date.now()+8000
+ if(action==="pause"){paused=!paused;until=Date.now()+cfg.seconds*1000}
+ if(action==='refresh')refresh()
+ if(action==='select'){current=p.symbol;until=Date.now()+cfg.seconds*1000}
+ tick()
+}
+
+function button(text,fn){let b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b}
+function part(parent,tag,text,cls=''){let el=document.createElement(tag);el.className=cls;el.textContent=text;parent.append(el);return el}
+function show(s){
+ state=s
+ let f=s.frame, cfg=s.settings
+ $('status').textContent=s.status
+
+ $('pause').textContent=s.paused?'Resume rotation':'Pause rotation'
+ $('refresh').disabled=s.busy
+ $('refresh').textContent=s.busy?'Updating…':'↻ Refresh'
+ $('style').value=cfg.scroll?'scroll':'cards'
+ $('seconds').value=cfg.seconds
+ $('note').textContent=cfg.scroll?'The panel scrolls one stock at a time in its change colour. Preview motion is approximate. Increase the time if text gets cut off.':'Green for gains, red for losses. Changes are relative to the previous close.'
+ $('badge').textContent=f.test?'TEST PATTERN':'PANEL PREVIEW'
+ $('mode').textContent=f.scrolling?'Scrolling · '+cfg.seconds+'s':'Colour cards · '+cfg.seconds+'s'
+ $('caption').textContent=f.test?'Look for PIXEL 96X16 OK':(f.text||'Loading…')+' '+(s.quotes[f.symbol]?.currency||'')
+ let key=JSON.stringify(f)
+ if(key!==lastFrame && f.image){
+  lastFrame=key;let img=new Image()
+  img.onload=()=>{if(lastFrame!==key)return;let c=document.createElement('canvas');c.width=96;c.height=16;let g=c.getContext('2d');g.drawImage(img,0,0);bitmap=g.getImageData(0,0,96,16).data;scrolling=f.scrolling;start=performance.now();paint(start)}
+  img.src='data:image/png;base64,'+f.image
+ }
+ let rows=JSON.stringify([cfg.symbols,s.quotes,f.symbol])
+ if(rows===lastList)return
+ lastList=rows;$('list').replaceChildren();$('chips').replaceChildren()
+ for(let t of ['AAPL','NVDA','MSFT','TSLA','RY.TO','TD.TO','SHOP.TO','ENB.TO'])
+  if(!cfg.symbols.includes(t))$('chips').append(button('+ '+t,()=>add(t)))
+ for(let t of cfg.symbols){
+  let q=s.quotes[t],row=part($('list'),'div','','stock'),pick=button(t,()=>act('select',{symbol:t}))
+  pick.disabled=!q?.price;pick.className=f.symbol===t?'chosen':'';row.append(pick)
+  part(pick,'small',q?.stamp?q.exchange+' · '+new Date(q.stamp*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'}):q?.error||'Fetching…')
+  let price=part(row,'span',q?.price||'—');part(price,'small',q?.currency||'')
+  let p=q?.pct;part(row,'strong',p==null?'—':(p>0?'+':'')+p.toFixed(2)+'%',p>0?'up':p<0?'down':'')
+  let del=button('×',()=>save({symbols:cfg.symbols.filter(x=>x!==t)}));del.title='Remove '+t;del.disabled=cfg.symbols.length===1;row.append(del)
+ }
+}
+function paint(now){
+ if(!bitmap)return
+ let dx=scrolling?Math.floor((now-start)/55)%106:0
+ ctx.clearRect(0,0,1152,192)
+ for(let y=0;y<16;y++)for(let x=0;x<96;x++){
+  let u=(x+dx)%106,i=4*(96*y+u),[r,g,b]=u<96?[bitmap[i],bitmap[i+1],bitmap[i+2]]:[0,0,0]
+  ctx.fillStyle=Math.max(r,g,b)<32?'#14212e':scrolling?'#'+state.frame.color:'rgb('+r+','+g+','+b+')'
+  ctx.beginPath();ctx.arc(x*12+6,y*12+6,4.7,0,Math.PI*2);ctx.fill()
+ }
+}
+setInterval(()=>{if(scrolling)paint(performance.now())},55)
+function save(changes){return act('save',{...state.settings,...changes})}
+function add(t){if(!state)return;save({symbols:[...new Set([...state.settings.symbols,t])]});$('symbol').value=''}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();add($('symbol').value.toUpperCase().trim())}
+$('style').onchange=e=>save({scroll:e.target.value==='scroll'})
+$('seconds').onchange=e=>save({seconds:+e.target.value})
+for(let a of ['pause','test','refresh'])$(a).onclick=()=>act(a)
+$('scan').onclick=pair
+$('help').hidden=supported
+setInterval(tick,400)
+setInterval(()=>refresh(),120000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()})
+refresh()
+</script></html>
